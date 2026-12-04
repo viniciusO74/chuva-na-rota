@@ -19,6 +19,7 @@
    LAYOUT phone: title, favourites 2x2, planner, map, result; laptop: planner+result left, map sticky right */
 :root{color-scheme:dark;--bg:#120e0c;--patch:#2c1e16;--patch2:#3b291f;--gold:#d9a94e;--gold2:#f1d084;--cream:#f3e6c8;--mute:#b8a587;--line:#4a3628;--g:#6dbb6a;--a:#e2b23f;--o:#e07b39;--b:#5b9bff}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:radial-gradient(1200px 600px at 20% -10%,#2a201b 0%,transparent 60%),radial-gradient(900px 700px at 110% 30%,#221a16 0%,transparent 55%),var(--bg);background-attachment:fixed;color:var(--cream);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
 .wrap{max-width:1180px;margin:0 auto;padding:clamp(14px,3vw,30px) max(4vw,16px,env(safe-area-inset-right,0px)) 48px max(4vw,16px,env(safe-area-inset-left,0px))}
@@ -225,7 +226,7 @@ summary{cursor:pointer;font:400 18px 'Alfa Slab One',serif;color:var(--gold2)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js"></script>
+<script src="core.js?v=20261204a"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
