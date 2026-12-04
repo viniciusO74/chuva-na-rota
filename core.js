@@ -62,7 +62,7 @@ function parse(text, now = new Date()) {
   if (!explicit && t1 && dep < now - 3600e3) { dep.setDate(dep.getDate() + 1); assumedTomorrow = true; }
   let back = null;
   if (t2) { back = new Date(dep); back.setHours(t2.h, t2.m, 0, 0); if (back < dep) back.setDate(back.getDate() + 1); }
-  return { orig, dest, via, dep, back, assumedTomorrow, hasVolta: !!volta.trim(), timeGiven: !!t1, dateGiven: explicit };
+  return { orig, dest, via, vias: via ? [via] : [], dep, back, assumedTomorrow, hasVolta: !!volta.trim(), timeGiven: !!t1, dateGiven: explicit };
 }
 
 /* ---------- rotas favoritas ---------- */
@@ -79,7 +79,7 @@ function nextDep(fav, now = new Date()) {
 function favQuery(fav, dep) {
   let back = null;
   if (fav.volta) { back = atTime(dep, fav.volta); if (back < dep) back.setDate(back.getDate() + 1); }
-  return { orig: fav.orig || 'casa', dest: fav.dest, via: fav.via || null, dep, back };
+  return { orig: fav.orig || { casa: true }, dest: fav.dest, vias: fav.vias || (fav.via ? [fav.via] : []), dep, back };
 }
 function favWhen(fav) {
   const quando = fav.data ? fav.data.split('-').reverse().slice(0, 2).join('/') : (fav.dias || []).length === 7 ? 'Todo dia' : (fav.dias || []).slice().sort().map(i => DIAS[i]).join(', ') || 'Sem dia';
@@ -102,16 +102,43 @@ async function geocode(q, cache) {
   const c = String(q).match(/^\s*(-?\d{1,2}[.,]\d+)\s*[,;\s]\s*(-?\d{1,3}[.,]\d+)\s*$/);
   if (c) return { lat: +c[1].replace(',', '.'), lon: +c[2].replace(',', '.'), name: q.trim() };
   const k = norm(q); if (cache && cache[k]) return cache[k];
-  const a = await j('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&accept-language=pt-BR&viewbox=-54.7,-22.4,-47.9,-26.8&q=' + encodeURIComponent(q));
-  if (!a.length) throw new Error('Não encontrei “' + q + '”. Tente com a cidade, ex.: “' + q + ', Campo Largo”.');
-  const r = { lat: +a[0].lat, lon: +a[0].lon, name: a[0].display_name.split(',').slice(0, 2).join(',') };
+  let r = null;
+  try { const p = await photon(q, 1); if (p.length) r = { lat: p[0].lat, lon: p[0].lon, name: p[0].label.split(',').slice(0, 2).join(',') }; } catch (e) {}
+  if (!r) {
+    const a = await j('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&accept-language=pt-BR&viewbox=-54.7,-22.4,-47.9,-26.8&q=' + encodeURIComponent(q));
+    if (!a.length) throw new Error('Não encontrei “' + q + '”. Use “Marcar no mapa”.');
+    r = { lat: +a[0].lat, lon: +a[0].lon, name: a[0].display_name.split(',').slice(0, 2).join(',') };
+  }
   if (cache) cache[k] = r;
   return r;
 }
+const BIAS = '&lat=-25.46&lon=-49.53&bbox=-74,-34,-34,6';
+function plabel(p) {
+  const st = [p.street, p.housenumber].filter(Boolean).join(', ');
+  const a = [p.name || st, p.name && st && p.name !== p.street ? st : '', p.district || p.locality, p.city || p.county, p.state].filter(Boolean);
+  return a.filter((x, i) => a.indexOf(x) === i).join(', ');
+}
+async function photon(q, limit = 5) {
+  const a = await j('https://photon.komoot.io/api/?limit=' + limit + BIAS + '&q=' + encodeURIComponent(q));
+  return (a.features || []).map(f => ({ lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: plabel(f.properties) }));
+}
+async function reverse(lat, lon) {
+  try { const a = await j('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lon); if (a.features && a.features.length) return plabel(a.features[0].properties); } catch (e) {}
+  return null;
+}
+const isObj = x => !!x && typeof x === 'object';
+const labelOf = x => isObj(x) ? (x.casa ? 'casa' : x.label || '') : (x || '');
 async function resolvePlace(q, o) {
+  if (isObj(q)) {
+    if (q.casa) q = 'casa';
+    else if (q.lat != null && q.lon != null) return { lat: +q.lat, lon: +q.lon, name: (q.label || 'ponto').split(',')[0] };
+    else q = q.label || '';
+  }
   if (!q || /^(casa|minha casa|de casa)$/i.test(q)) {
     if (!q && o.useGps && o.gps) return o.gps();
-    if (o.casa) { const r = await geocode(o.casa, o.cache); return { ...r, name: 'casa' }; }
+    if (isObj(o.casa) && o.casa.lat != null) return { lat: +o.casa.lat, lon: +o.casa.lon, name: 'casa' };
+    if (isObj(o.casa) && o.casa.label) o = { ...o, casa: o.casa.label };
+    if (o.casa && !isObj(o.casa)) { const r = await geocode(o.casa, o.cache); return { ...r, name: 'casa' }; }
     if (!q && o.gps) return o.gps();
     throw new Error('Cadastre o endereço de casa em Ajustes.');
   }
@@ -191,19 +218,21 @@ function verdict(r) {
 
 /* ---------- consulta completa ---------- */
 async function check(q, o, progress = () => {}) {
-  if (!q.dest) throw new Error('Não entendi o destino. Fale algo como “de Campo Largo pra Morretes às 8h”.');
+  if (!labelOf(q.dest) && !(isObj(q.dest) && q.dest.lat != null)) throw new Error('Falta o destino.');
   progress('Localizando lugares…');
-  const [A, B, V] = await Promise.all([resolvePlace(q.orig, o), resolvePlace(q.dest, o), q.via ? resolvePlace(q.via, o) : null]);
-  const fromName = q.orig || A.name, pts = V ? [A, V, B] : [A, B], legs = [];
+  const vias = (q.vias || (q.via ? [q.via] : [])).filter(v => labelOf(v) || (isObj(v) && v.lat != null));
+  const [A, B, ...V] = await Promise.all([resolvePlace(q.orig, o), resolvePlace(q.dest, o), ...vias.map(v => resolvePlace(v, o))]);
+  const short = (x, r) => (labelOf(x) || r.name).split(',')[0];
+  const fromName = short(q.orig, A), toName = short(q.dest, B), pts = [A, ...V, B], legs = [];
   progress('Traçando rota…');
-  legs.push({ label: 'Ida', from: fromName, to: q.dest, s: sample(await route(pts), q.dep) });
-  if (q.back) legs.push({ label: 'Volta', from: q.dest, to: fromName, s: sample(await route(pts.slice().reverse()), q.back) });
+  legs.push({ label: 'Ida', from: fromName, to: toName, s: sample(await route(pts), q.dep) });
+  if (q.back) legs.push({ label: 'Volta', from: toName, to: fromName, s: sample(await route(pts.slice().reverse()), q.back) });
   if (legs.some(l => l.s.pts[l.s.pts.length - 1].t < Date.now() - 3600e3)) throw new Error('Esse horário já passou. Diga “amanhã” ou outro horário.');
   progress('Consultando ' + (ENS.length + DET.length + 1) + ' fontes de previsão…');
   const all = [], offs = legs.map(l => { const off = all.length; all.push(...l.s.pts); return off; });
   const W = await weather(all);
   legs.forEach((l, i) => l.res = analyse(l.s, W, offs[i]));
-  return { legs, okE: W.E.filter(e => e.ok).length, okD: W.D.filter(e => e.ok).length, nE: ENS.length, nD: DET.length };
+  return { places: { A, B, V }, legs, okE: W.E.filter(e => e.ok).length, okD: W.D.filter(e => e.ok).length, nE: ENS.length, nD: DET.length };
 }
 function summary(legs, pre) {
   const out = pre ? [pre] : [];
@@ -219,6 +248,6 @@ function summary(legs, pre) {
   return out.join(' ');
 }
 
-const PD = { TZ, THR, ENS, DET, DIAS, pad, ymd, hm, hmSay, norm, parse, favDepOn, nextDep, favQuery, favWhen, geocode, resolvePlace, check, verdict, summary };
+const PD = { photon, reverse, labelOf, atTime, TZ, THR, ENS, DET, DIAS, pad, ymd, hm, hmSay, norm, parse, favDepOn, nextDep, favQuery, favWhen, geocode, resolvePlace, check, verdict, summary };
 if (typeof module !== 'undefined' && module.exports) module.exports = PD; else G.PD = PD;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
