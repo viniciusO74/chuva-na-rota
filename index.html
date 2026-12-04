@@ -309,6 +309,7 @@ async function exec(q,pre,title){
     const R=await PD.check(q,opts(),st);store.set('geo',gcache);
     $('res').innerHTML=(title?`<h2 style="color:var(--gold)">${esc(title)}</h2>`:'')+R.legs.map(legHTML).join('')+(pre?`<p class="note">${esc(pre)}</p>`:'')+(q.hasVolta&&!q.back?'<p class="note">Entendi que há volta, mas não o horário. Diga “volto às 16h”.</p>':'');
     $('models').innerHTML=modelsHTML(R.legs);drawMap(R.legs);
+    if(!R.okE)$('res').insertAdjacentHTML('beforeend','<p class="note"><b>Ensembles indisponíveis agora</b> (limite de consultas da Open-Meteo). Resultado só com os modelos; tente de novo em 1 minuto.</p>');
     lastSpeech=PD.summary(R.legs,pre);
     st(`Atualizado ${hm(new Date())} · ${R.okE}/${R.nE} ensembles e ${R.okD}/${R.nD} modelos responderam.`);
     if($('voz').checked)speak(lastSpeech);

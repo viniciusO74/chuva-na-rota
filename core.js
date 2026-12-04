@@ -132,7 +132,7 @@ function sample(rt, dep) {
   const steps = []; let acc = 0;
   rt.legs.forEach(l => (l.steps || []).forEach(s => { steps.push({ a: acc, b: acc + s.distance, n: s.ref || s.name || '' }); acc += s.distance; }));
   const road = km => { const m = km * 1000; const s = steps.find(s => m >= s.a && m <= s.b && s.n) || steps.filter(s => s.n).sort((x, y) => Math.abs((x.a + x.b) / 2 - m) - Math.abs((y.a + y.b) / 2 - m))[0]; return s ? s.n : ''; };
-  const step = Math.max(4000, tot / 26), out = []; let next = 0;
+  const step = Math.max(9000, tot / 14), out = []; let next = 0;
   for (let i = 0; i < c.length; i++) if (cd[i] >= next || i === c.length - 1) { out.push({ lat: +c[i][1].toFixed(3), lon: +c[i][0].toFixed(3), km: cd[i] / 1000, t: new Date(+dep + ct[i] * 1000) }); next = cd[i] + step; }
   out.forEach(p => p.road = road(p.km));
   return { pts: out, km: tot / 1000, dur: ct[ct.length - 1], line: c.map(x => [x[1], x[0]]) };
