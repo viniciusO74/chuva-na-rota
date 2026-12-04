@@ -109,6 +109,7 @@ summary{cursor:pointer;font:400 18px 'Alfa Slab One',serif;color:var(--gold2)}
 .hint{font-size:13.5px;color:var(--mute);margin:0}
 .foot{font-size:13px;color:var(--mute);margin-top:24px}
 .leaflet-container{font:13px Barlow,sans-serif}
+.basemap{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) sepia(.25)}
 </style>
 </head>
 <body>
@@ -248,7 +249,7 @@ function matchFav(text){
 
 /* ---------- mapa ---------- */
 let map=null,lines=[],radarLayer=null,lastSpeech='';
-if(window.L){map=L.map('map').setView([-25.46,-49.53],9);L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:18,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}).addTo(map)}
+if(window.L){map=L.map('map').setView([-25.46,-49.53],9);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,className:'basemap',attribution:'© OpenStreetMap'}).addTo(map)}
 $('radar').onchange=async e=>{
   if(!map)return;if(radarLayer){map.removeLayer(radarLayer);radarLayer=null}
   if(!e.target.checked)return;
