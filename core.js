@@ -89,9 +89,14 @@ function favWhen(fav) {
 /* ---------- serviços ---------- */
 async function j(url) {
   const opt = IS_NODE ? { headers: { 'User-Agent': 'previdogs-do-tempo/1.0 (GitHub Actions)' } } : {};
-  const r = await fetch(url, opt);
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' em ' + new URL(url).host);
-  return r.json();
+  for (let k = 0; ; k++) {
+    try {
+      const r = await fetch(url, opt);
+      if (r.ok) return r.json();
+      if (k >= 2 || (r.status < 500 && r.status !== 429)) throw new Error('HTTP ' + r.status + ' em ' + new URL(url).host);
+    } catch (e) { if (k >= 2 || /^HTTP 4/.test(e.message)) throw e; }
+    await new Promise(ok => setTimeout(ok, 800 * (k + 1)));
+  }
 }
 async function geocode(q, cache) {
   const k = norm(q); if (cache && cache[k]) return cache[k];
