@@ -123,7 +123,8 @@ async function photon(q, limit = 5) {
   const R = 6371, d = (la, lo) => { const t = Math.PI / 180, x = (lo + 49.53) * t * Math.cos(-25.46 * t), y = (la + 25.46) * t; return R * Math.hypot(x, y); };
   const out = (a.features || []).map((f, i) => { const la = f.geometry.coordinates[1], lo = f.geometry.coordinates[0], km = d(la, lo);
     return { lat: la, lon: lo, label: plabel(f.properties), rank: (km < 60 ? 0 : f.properties.state === 'Paraná' ? 1 : 2) * 1000 + i }; });
-  return out.sort((x, y) => x.rank - y.rank).slice(0, limit).map(({ rank, ...r }) => r);
+  const seen = new Set();
+  return out.sort((x, y) => x.rank - y.rank).filter(r => !seen.has(r.label) && seen.add(r.label)).slice(0, limit).map(({ rank, ...r }) => r);
 }
 async function reverse(lat, lon) {
   try { const a = await j('https://photon.komoot.io/reverse?limit=1&lat=' + lat + '&lon=' + lon); if (a.features && a.features.length) return plabel(a.features[0].properties); } catch (e) {}
