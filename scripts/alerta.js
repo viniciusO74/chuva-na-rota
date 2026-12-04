@@ -23,7 +23,7 @@ async function main() {
     const key = f.id + '|' + PD.ymd(dep) + '|' + f.saida;
     const alertAt = new Date(+dep - (f.antec || 60) * 60e3);
     const due = FORCAR || (now >= alertAt && now < dep && !sent[key]);
-    console.log(`Rota ${f.id} "${f.nome}": saída ${PD.ymd(dep)} ${PD.hm(dep)}, alerta ${PD.hm(alertAt)} → ${due ? 'ENVIAR' : sent[key] ? 'já enviado' : 'fora da janela'}`);
+    console.log(`Rota ${f.id}: ${due ? 'enviar alerta' : sent[key] ? 'já enviado' : 'fora da janela'}`);
     if (!due) continue;
     let titulo, texto, prio = 3, tags = ['motorcycle'];
     try {
@@ -43,11 +43,11 @@ async function main() {
     const r = await fetch(NTFY, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ topic: cfg.ntfy, title: "Previdog's: " + titulo, message: texto, priority: prio, tags, click: (cfg.url || '') + '#rota-' + f.id, icon: (cfg.url || '') + 'icon-192.jpg' }) });
     if (!r.ok) throw new Error('ntfy respondeu ' + r.status);
-    console.log('  enviado: ' + titulo);
+    console.log(`Rota ${f.id}: alerta enviado`);
     if (!FORCAR) sent[key] = now.toISOString();
   }
   const lim = Date.now() - 10 * 864e5;
   for (const k in sent) if (Date.parse(sent[k]) < lim) delete sent[k];
   fs.writeFileSync(FILE, JSON.stringify(sent));
 }
-main().catch(e => { console.error(e.message); try { fs.mkdirSync(DIR, { recursive: true }); if (!fs.existsSync(FILE)) fs.writeFileSync(FILE, '{}'); } catch (_) {} process.exit(1); });
+main().catch(e => { console.error('Falha no alerta (detalhes omitidos do log por privacidade).'); try { fs.mkdirSync(DIR, { recursive: true }); if (!fs.existsSync(FILE)) fs.writeFileSync(FILE, '{}'); } catch (_) {} process.exit(1); });
