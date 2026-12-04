@@ -10,9 +10,10 @@ const NTFY = process.env.NTFY_SERVER || 'https://ntfy.sh';
 
 async function main() {
   let cfg;
-  try { cfg = JSON.parse(process.env.PREVIDOGS_CONFIG || ''); } catch (e) { throw new Error('Segredo PREVIDOGS_CONFIG ausente ou inválido.'); }
-  if (!cfg.ntfy) throw new Error('Configuração sem tópico do ntfy.');
   fs.mkdirSync(DIR, { recursive: true });
+  if (!process.env.PREVIDOGS_CONFIG) { console.log('Segredo PREVIDOGS_CONFIG ainda não configurado; nada a fazer.'); if (!fs.existsSync(FILE)) fs.writeFileSync(FILE, '{}'); return; }
+  try { cfg = JSON.parse(process.env.PREVIDOGS_CONFIG); } catch (e) { throw new Error('Segredo PREVIDOGS_CONFIG inválido (não é JSON).'); }
+  if (!cfg.ntfy) throw new Error('Configuração sem tópico do ntfy.');
   let sent = {}; try { sent = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {}
   const now = new Date(), cache = {};
   for (const f of cfg.rotas || []) {
