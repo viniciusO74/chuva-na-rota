@@ -99,6 +99,8 @@ async function j(url) {
   }
 }
 async function geocode(q, cache) {
+  const c = String(q).match(/^\s*(-?\d{1,2}[.,]\d+)\s*[,;\s]\s*(-?\d{1,3}[.,]\d+)\s*$/);
+  if (c) return { lat: +c[1].replace(',', '.'), lon: +c[2].replace(',', '.'), name: q.trim() };
   const k = norm(q); if (cache && cache[k]) return cache[k];
   const a = await j('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&accept-language=pt-BR&viewbox=-54.7,-22.4,-47.9,-26.8&q=' + encodeURIComponent(q));
   if (!a.length) throw new Error('Não encontrei “' + q + '”. Tente com a cidade, ex.: “' + q + ', Campo Largo”.');

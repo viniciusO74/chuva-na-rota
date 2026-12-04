@@ -136,7 +136,7 @@ summary{cursor:pointer;font:400 18px 'Alfa Slab One',serif;color:var(--gold2)}
     <form class="form" id="edF">
       <label>Nome<input type="text" id="e_nome" maxlength="28" placeholder="Ex.: Morretes de sábado" required></label>
       <label>Origem<input type="text" id="e_orig" placeholder="casa"></label>
-      <label>Destino<input type="text" id="e_dest" placeholder="Ex.: Morretes" required></label>
+      <label>Destino<input type="text" id="e_dest" placeholder="Cidade, endereço ou coordenadas" required></label>
       <label>Passando por (opcional)<input type="text" id="e_via" placeholder="Ex.: Estrada da Graciosa"></label>
       <div class="full"><label style="margin-bottom:6px">Dias da semana</label><div class="days" id="e_dias"></div></div>
       <label>Ou uma data específica<input type="date" id="e_data"></label>
@@ -164,7 +164,7 @@ summary{cursor:pointer;font:400 18px 'Alfa Slab One',serif;color:var(--gold2)}
     <summary>Ajustes e alertas</summary>
     <div class="set">
       <label>Endereço de “casa” (usado quando você diz “de casa” ou não diz a origem)
-        <input type="text" id="casa" placeholder="Ex.: Rua XV de Novembro, 100, Campo Largo"></label>
+        <input type="text" id="casa" placeholder="Endereço com cidade, ou coordenadas: -25.4590, -49.5280"></label>
       <label class="chk"><input type="checkbox" id="voz" checked> Responder por áudio</label>
       <label class="chk"><input type="checkbox" id="gps"> Sem origem dita: usar o GPS em vez de casa</label>
       <h2 style="margin:8px 0 0">Alertas no celular</h2>
