@@ -41,7 +41,7 @@ async function main() {
       texto = 'Erro: ' + e.message + ' Abra o app para tentar de novo.';
     }
     const r = await fetch(NTFY, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: cfg.ntfy, title: "Previdog's: " + titulo, message: texto, priority: prio, tags, click: (cfg.url || '') + '#rota-' + f.id, icon: (cfg.url || '') + 'icon-192.jpg' }) });
+      body: JSON.stringify({ topic: cfg.ntfy, title: "Previdog's: " + titulo, message: texto, priority: prio, tags, click: (cfg.url || '') + '#rota-' + f.id, icon: (cfg.url || '') + 'icon-192.png' }) });
     if (!r.ok) throw new Error('ntfy respondeu ' + r.status);
     console.log(`Rota ${f.id}: alerta enviado`);
     if (!FORCAR) sent[key] = now.toISOString();
