@@ -141,7 +141,10 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 /* info card */
 .ov{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px;overflow:auto}
 .ov .stitch{width:min(460px,100%);max-height:calc(100svh - 32px);overflow:auto}
-.ov img{display:block;width:150px;margin:4px auto 10px}
+.ov img{display:block;width:150px;height:auto;margin:4px auto 10px}
+.ov select{margin-top:4px}
+.ver{text-align:center;font-size:12.5px;color:var(--mute);margin:14px 0 0}
+.leaflet-interactive.hex{cursor:default}
 .ov h2{text-align:center;margin-bottom:12px}
 .ov ul{margin:6px 0 0;padding-left:18px;font-size:14px;color:var(--mute)}
 .ov li{margin:3px 0}
@@ -231,19 +234,23 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
     <h3>Casa</h3>
     <div class="places" id="s_places"></div>
     <label class="chk"><input type="checkbox" id="voz" checked> Responder por áudio</label>
+    <h3>Pausa a cada 2 h de estrada</h3>
+    <select id="pausa" aria-label="Pausa a cada 2 horas"><option value="0">Sem pausa</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option></select>
     <h3>Fontes</h3>
     <ul>
       <li>Rotas: OSRM / OpenStreetMap</li>
       <li>Busca de endereços: Photon (OpenStreetMap)</li>
       <li>Previsão: Open-Meteo, ensembles ECMWF, GFS e ICON + modelos ECMWF, GFS, ICON, JMA, Météo-France, GEM e UKMO</li>
       <li>Radar: RainViewer</li>
-      <li>Chance de chuva: % dos cenários com ≥ 0,3 mm/h em algum ponto, na hora em que você passa</li>
+      <li>Chance de chuva: % dos cenários com ≥ 0,3 mm/h em alguma célula, durante todo o tempo de passagem por ela</li>
+      <li>Malha hexagonal: aresta ajustada ao tamanho da rota (mín. 2,5 km); horário de passagem por célula a partir dos tempos de cada trecho da rota, somando as pausas</li>
     </ul>
+    <p class="ver" id="ver"></p>
   </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261204d"></script>
+<script src="core.js?v=20261205a"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -347,6 +354,8 @@ const toObj=x=>!x?null:typeof x==='object'?x:/^(casa|minha casa|de casa)$/i.test
 /* ---------- card do logo: ajustes e fontes ---------- */
 $('voz').checked=store.get('voz',true);
 $('voz').onchange=e=>store.set('voz',e.target.checked);
+$('pausa').value=String(store.get('pausa',15));$('pausa').onchange=e=>store.set('pausa',+e.target.value);
+$('ver').textContent='Versão '+PD.VERSION+' · '+PD.BUILD.split('-').reverse().join('/');
 {const c=store.get('casa','');if(typeof c==='string'&&c)store.set('casa',{label:c})}
 const casaF=PlaceField($('s_places'),{title:'Casa',letter:'H',ph:'Endereço de casa',onChange:f=>{store.set('casa',f.get());[plan,edG].forEach(g=>g&&g.all().forEach(x=>x.v&&x.v.casa&&x.refresh()))}});
 casaF.set(store.get('casa',null),true);casaF.show(false);
@@ -357,7 +366,7 @@ $('info').addEventListener('click',e=>{if(e.target===$('info'))closeInfo()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfo()});
 const gcache=store.get('geo',{});
 function myPos(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error('GPS indisponível'));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,name:'sua localização'}),()=>no(new Error('Defina a partida.')),{timeout:10000,maximumAge:300000})})}
-const opts=()=>({casa:store.get('casa',null),useGps:!casaPt(),gps:myPos,cache:gcache});
+const opts=()=>({casa:store.get('casa',null),useGps:!casaPt(),gps:myPos,cache:gcache,pausa:+$('pausa').value});
 
 /* ---------- planejador ---------- */
 const plan=RouteFields($('p_places'));
@@ -420,8 +429,10 @@ function clearRoute(){if(map)routeLayers.forEach(l=>map.removeLayer(l));routeLay
 function drawRoute(legs){
   if(!map)return;clearRoute();const b=[];
   legs.forEach(G=>{if(!G.res)return;const P=G.s.pts;
-    for(let i=0;i<P.length-1;i++)routeLayers.push(L.polyline([[P[i].lat,P[i].lon],[P[i+1].lat,P[i+1].lon]],{color:colHex(Math.max(G.res.pp[i],G.res.pp[i+1])),weight:7,opacity:.95}).addTo(map));
-    P.forEach((p,i)=>{routeLayers.push(L.circleMarker([p.lat,p.lon],{radius:4,color:'#000',weight:1,fillColor:colHex(G.res.pp[i]),fillOpacity:1}).bindTooltip(hm(p.t)+' · km '+Math.round(p.km)+' · '+Math.round(G.res.pp[i]*100)+'%').addTo(map));b.push([p.lat,p.lon])});
+    P.forEach((p,i)=>{const c=colHex(G.res.pp[i]);
+      routeLayers.push(L.polygon(p.poly,{color:c,weight:1,opacity:.55,fillColor:c,fillOpacity:.14,interactive:false}).addTo(map));
+      routeLayers.push(L.polyline(p.line,{color:c,weight:6,opacity:.95}).bindTooltip(hm(p.tIn)+'–'+hm(p.tOut)+' · km '+Math.round(p.kmIn)+'–'+Math.round(p.kmOut)+' · '+Math.round(G.res.pp[i]*100)+'%',{sticky:true}).addTo(map));
+      p.line.forEach(x=>b.push(x))});
   });
   if(b.length)map.fitBounds(b,{padding:[30,30]});
 }
@@ -430,14 +441,14 @@ function drawRoute(legs){
 function legHTML(G){
   const r=G.res,s=G.s,P=s.pts;
   if(!r)return `<div class="leg"><h3>${esc(G.label)}</h3><p class="note">Sem previsão para esse horário.</p></div>`;
-  const [v1]=PD.verdict(r),arr=new Date(+P[0].t+s.dur*1000),mid=P[Math.floor(P.length/2)],w=r.worst;
-  const segs=P.slice(0,-1).map((p,i)=>`<i style="width:${((P[i+1].km-p.km)/s.km*100).toFixed(2)}%;background:${col(Math.max(r.pp[i],r.pp[i+1]))}"></i>`).join('');
+  const [v1]=PD.verdict(r),arr=P[P.length-1].tOut,mid=P[Math.floor(P.length/2)],w=r.worst;
+  const segs=P.map((p,i)=>`<i style="width:${((p.kmOut-p.kmIn)/s.km*100).toFixed(2)}%;background:${col(r.pp[i])}"></i>`).join('');
   const where=r.worstP>=.15?`Maior risco ${hm(w.t)}, km ${Math.round(w.km)}${w.road?' ('+esc(w.road)+')':''}: ${Math.round(r.worstP*100)}%.`:'';
   return `<div class="leg"><h3>${esc(G.label)}</h3>
-   <p class="trip"><b>${esc(G.from)}</b> → <b>${esc(G.to)}</b> · ${hm(P[0].t)}–${hm(arr)} · ${P[0].t.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})} · ${Math.round(s.km)} km</p>
+   <p class="trip"><b>${esc(G.from)}</b> → <b>${esc(G.to)}</b> · ${hm(P[0].tIn)}–${hm(arr)} · ${P[0].tIn.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})} · ${Math.round(s.km)} km</p>
    <div class="verdict"><div class="pct" style="color:${col(r.risk)}">${Math.round(r.risk*100)}<small>%</small></div><div class="vtxt"><b style="color:${col(r.risk)}">${v1}</b><span>chance de chuva no trajeto</span></div></div>
    <div class="ribbon">${segs}</div>
-   <div class="ticks"><span>${hm(P[0].t)}</span><span>${hm(mid.t)} · km ${Math.round(mid.km)}</span><span>${hm(arr)}</span></div>
+   <div class="ticks"><span>${hm(P[0].tIn)}</span><span>${hm(mid.t)} · km ${Math.round(mid.km)}</span><span>${hm(arr)}</span></div>
    ${where||r.heavy?`<p class="note">${where}${r.heavy?` <b>${r.heavy} modelo(s) com chuva forte.</b>`:''}</p>`:''}
    <div class="facts">
     <div><b>${r.ensP!=null?Math.round(r.ensP*100)+'%':'—'}</b><span>cenários c/ chuva</span></div>
@@ -477,7 +488,7 @@ async function exec(q,favIdx){
     if(f)$('editFav').onclick=()=>openEd(favIdx);
     $('models').innerHTML=modelsHTML(R.legs);$('models').hidden=!$('models').innerHTML;drawRoute(R.legs);
     lastSpeech=PD.summary(R.legs);
-    st(`${hm(new Date())} · ${R.okE}/${R.nE} ensembles · ${R.okD}/${R.nD} modelos`);
+    st(`${hm(new Date())} · ${R.okE}/${R.nE} ensembles · ${R.okD}/${R.nD} modelos · ${R.cells} células de ${String(R.hex).replace('.',',')} km`+(R.legs.some(l=>l.s.pauses)?` · ${R.legs.reduce((a,l)=>a+l.s.pauses,0)} pausa(s)`:''));
     if($('voz').checked)speak(lastSpeech);
     if(window.innerWidth<900)$('res').scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){st(e.message||String(e),true);if($('voz').checked)speak(e.message)}

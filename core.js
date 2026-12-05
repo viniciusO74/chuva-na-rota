@@ -155,29 +155,67 @@ async function route(pts) {
   return r.routes[0];
 }
 const hav = (a, b) => { const R = 6371e3, t = Math.PI / 180, dl = (b[1] - a[1]) * t, dn = (b[0] - a[0]) * t, x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
-function sample(rt, dep) {
+/* ---------- malha hexagonal ---------- */
+const COS0 = Math.cos(-25.5 * Math.PI / 180), SQ3 = Math.sqrt(3);
+const HEX_NICE = [2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30];
+/* aresta da célula (km): ~28 células por trecho, mínimo 2,5 km */
+function hexSize(km) { const want = Math.max(2.5, km / 28); return HEX_NICE.find(v => v >= want) || Math.ceil(want); }
+const toXY = (lat, lon) => [lon * 111.32 * COS0, lat * 110.57];
+const toLL = (x, y) => [y / 110.57, x / (111.32 * COS0)];
+function hexOf(x, y, s) {
+  const X = (2 / 3 * x) / s, Z = (-1 / 3 * x + SQ3 / 3 * y) / s, Y = -X - Z;
+  let rx = Math.round(X), ry = Math.round(Y), rz = Math.round(Z);
+  const dx = Math.abs(rx - X), dy = Math.abs(ry - Y), dz = Math.abs(rz - Z);
+  if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
+  return [rx, rz];
+}
+const hexCenter = (q, r, s) => [s * 1.5 * q, s * SQ3 * (r + q / 2)];
+const hexPoly = (q, r, s) => { const [cx, cy] = hexCenter(q, r, s); return [0, 1, 2, 3, 4, 5].map(k => toLL(cx + s * Math.cos(Math.PI / 3 * k), cy + s * Math.sin(Math.PI / 3 * k))); };
+/* percorre a rota, divide nas células e calcula entrada/saída em cada uma, com pausas a cada 2 h de estrada */
+function sample(rt, dep, s, pauseMin = 0) {
   const c = rt.geometry.coordinates, ad = [], at = [];
   rt.legs.forEach(l => { if (l.annotation) { ad.push(...l.annotation.distance); at.push(...l.annotation.duration); } });
   const useAnn = ad.length === c.length - 1, cd = [0], ct = [0];
   for (let i = 1; i < c.length; i++) { cd.push(cd[i - 1] + (useAnn ? ad[i - 1] : hav(c[i - 1], c[i]))); ct.push(ct[i - 1] + (useAnn ? at[i - 1] : 0)); }
   const tot = cd[cd.length - 1];
   if (!useAnn) for (let i = 0; i < c.length; i++) ct[i] = rt.duration * cd[i] / tot;
+  const ride = ct[ct.length - 1], P2 = 7200, pauses = pauseMin > 0 ? Math.max(0, Math.ceil(ride / P2) - 1) : 0;
+  const adj = t => new Date(+dep + (t + Math.min(Math.floor(t / P2), pauses) * pauseMin * 60) * 1000);
   const steps = []; let acc = 0;
-  rt.legs.forEach(l => (l.steps || []).forEach(s => { steps.push({ a: acc, b: acc + s.distance, n: s.ref || s.name || '' }); acc += s.distance; }));
-  const road = km => { const m = km * 1000; const s = steps.find(s => m >= s.a && m <= s.b && s.n) || steps.filter(s => s.n).sort((x, y) => Math.abs((x.a + x.b) / 2 - m) - Math.abs((y.a + y.b) / 2 - m))[0]; return s ? s.n : ''; };
-  const step = Math.max(9000, tot / 14), out = []; let next = 0;
-  for (let i = 0; i < c.length; i++) if (cd[i] >= next || i === c.length - 1) { out.push({ lat: +c[i][1].toFixed(3), lon: +c[i][0].toFixed(3), km: cd[i] / 1000, t: new Date(+dep + ct[i] * 1000) }); next = cd[i] + step; }
-  out.forEach(p => p.road = road(p.km));
-  return { pts: out, km: tot / 1000, dur: ct[ct.length - 1], line: c.map(x => [x[1], x[0]]) };
+  rt.legs.forEach(l => (l.steps || []).forEach(st => { steps.push({ a: acc, b: acc + st.distance, n: st.ref || st.name || '' }); acc += st.distance; }));
+  const road = km => { const m = km * 1000; const x = steps.find(st => m >= st.a && m <= st.b && st.n) || steps.filter(st => st.n).sort((u, v) => Math.abs((u.a + u.b) / 2 - m) - Math.abs((v.a + v.b) / 2 - m))[0]; return x ? x.n : ''; };
+  const visits = []; let cur = null;
+  const push = (lon, lat, d, t) => {
+    const [x, y] = toXY(lat, lon), [q, r] = hexOf(x, y, s), key = q + ':' + r;
+    if (!cur || cur.key !== key) {
+      if (cur) { cur.kmOut = d / 1000; cur.tOut = t; cur.line.push([lat, lon]); visits.push(cur); }
+      const [cy, cx] = toLL(...hexCenter(q, r, s));
+      cur = { key, q, r, lat: +cy.toFixed(4), lon: +cx.toFixed(4), kmIn: d / 1000, tIn: t, line: [] };
+    }
+    cur.line.push([lat, lon]); cur.kmOut = d / 1000; cur.tOut = t;
+  };
+  const stepM = s * 1000 / 4;
+  for (let i = 0; i < c.length; i++) {
+    if (i > 0) { const n = Math.ceil((cd[i] - cd[i - 1]) / stepM); for (let k = 1; k < n; k++) { const f = k / n; push(c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f, cd[i - 1] + (cd[i] - cd[i - 1]) * f, ct[i - 1] + (ct[i] - ct[i - 1]) * f); } }
+    push(c[i][0], c[i][1], cd[i], ct[i]);
+  }
+  if (cur) visits.push(cur);
+  visits.forEach(v => { v.tIn = adj(v.tIn); v.tOut = adj(v.tOut); v.t = new Date((+v.tIn + +v.tOut) / 2); v.km = (v.kmIn + v.kmOut) / 2; v.road = road(v.km); v.poly = hexPoly(v.q, v.r, s); });
+  return { pts: visits, km: tot / 1000, dur: (+adj(ride) - +dep) / 1000, ride, pauses, hex: s, line: c.map(x => [x[1], x[0]]) };
 }
 
 /* ---------- previsão ---------- */
 const omURL = (base, pts, params, d1, d2) => base + '?latitude=' + pts.map(p => p.lat).join(',') + '&longitude=' + pts.map(p => p.lon).join(',') + '&timezone=' + encodeURIComponent(TZ) + '&start_date=' + d1 + '&end_date=' + d2 + '&' + params;
 const arr = x => Array.isArray(x) ? x : [x];
 function val(s, i) { if (!s || i < 0 || i >= s.length) return null; if (s[i] != null) return s[i]; for (const k of [1, -1, 2, -2]) { const v = s[i + k]; if (v != null) return v / 3; } return null; }
-function win(s, idx, p) { const k = new Date(p.t); if (k.getMinutes() || k.getSeconds()) k.setHours(k.getHours() + 1, 0, 0, 0); else k.setMinutes(0, 0, 0); const i = idx[hkey(k)]; if (i == null) return null; const a = val(s, i), b = val(s, i + 1); if (a == null && b == null) return null; return Math.max(a ?? 0, b ?? 0); }
-async function weather(all) {
-  const ds = all.map(p => +p.t), d1 = ymd(new Date(Math.min(...ds))), d2 = ymd(new Date(Math.max(...ds) + 7200e3));
+function win(s, idx, p) {
+  const up = d => { const k = new Date(d); if (k.getMinutes() || k.getSeconds() || k.getMilliseconds()) k.setHours(k.getHours() + 1, 0, 0, 0); return k; };
+  let mx = null; const end = up(p.tOut);
+  for (let k = up(p.tIn); k <= end; k = new Date(+k + 3600e3)) { const i = idx[hkey(k)]; if (i == null) continue; const v = val(s, i); if (v != null) mx = Math.max(mx ?? 0, v); }
+  return mx;
+}
+async function weather(all, tMin, tMax) {
+  const d1 = ymd(new Date(tMin)), d2 = ymd(new Date(+tMax + 7200e3));
   const ens = ENS.map(([m]) => j(omURL('https://ensemble-api.open-meteo.com/v1/ensemble', all, 'hourly=precipitation&models=' + m, d1, d2)));
   const det = DET.map(([m]) => j(omURL('https://api.open-meteo.com/v1/forecast', all, 'hourly=precipitation&models=' + m, d1, d2)));
   const bm = j(omURL('https://api.open-meteo.com/v1/forecast', all, 'hourly=temperature_2m,wind_gusts_10m,precipitation_probability', d1, d2));
@@ -185,8 +223,8 @@ async function weather(all) {
   const pack = (L, list) => L.map((r, i) => ({ name: list[i][1], ok: r.status === 'fulfilled', data: r.status === 'fulfilled' ? arr(r.value) : null }));
   return { E: pack(E, ENS), D: pack(D, DET), B };
 }
-function analyse(leg, W, off) {
-  const P = leg.pts, loc = i => off + i;
+function analyse(leg, W) {
+  const P = leg.pts, loc = i => P[i].li;
   const idxOf = d => { const m = {}; d.hourly.time.forEach((t, i) => m[t] = i); return m; };
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const ensOut = [], pointEns = P.map(() => []);
@@ -229,20 +267,24 @@ async function check(q, o, progress = () => {}) {
   const short = (x, r) => (labelOf(x) || r.name).split(',')[0];
   const fromName = short(q.orig, A), toName = short(q.dest, B), pts = [A, ...V, B], legs = [];
   progress('Traçando rota…');
-  legs.push({ label: 'Ida', from: fromName, to: toName, s: sample(await route(pts), q.dep) });
-  if (q.back) legs.push({ label: 'Volta', from: toName, to: fromName, s: sample(await route(pts.slice().reverse()), q.back) });
-  if (legs.some(l => l.s.pts[l.s.pts.length - 1].t < Date.now() - 3600e3)) throw new Error('Esse horário já passou. Diga “amanhã” ou outro horário.');
-  progress('Consultando ' + (ENS.length + DET.length + 1) + ' fontes de previsão…');
-  const all = [], offs = legs.map(l => { const off = all.length; all.push(...l.s.pts); return off; });
-  const W = await weather(all);
-  legs.forEach((l, i) => l.res = analyse(l.s, W, offs[i]));
-  return { places: { A, B, V }, legs, okE: W.E.filter(e => e.ok).length, okD: W.D.filter(e => e.ok).length, nE: ENS.length, nD: DET.length };
+  const r1 = await route(pts), r2 = q.back ? await route(pts.slice().reverse()) : null;
+  const hex = hexSize(Math.max(r1.distance, r2 ? r2.distance : 0) / 1000), pause = o.pausa || 0;
+  legs.push({ label: 'Ida', from: fromName, to: toName, s: sample(r1, q.dep, hex, pause) });
+  if (r2) legs.push({ label: 'Volta', from: toName, to: fromName, s: sample(r2, q.back, hex, pause) });
+  if (legs.some(l => l.s.pts[l.s.pts.length - 1].tOut < Date.now() - 3600e3)) throw new Error('Esse horário já passou. Diga “amanhã” ou outro horário.');
+  /* cada célula é consultada uma vez, mesmo se ida e volta passarem por ela */
+  const all = [], byKey = {}; let tMin = Infinity, tMax = -Infinity;
+  legs.forEach(l => l.s.pts.forEach(p => { if (byKey[p.key] == null) { byKey[p.key] = all.length; all.push({ lat: p.lat, lon: p.lon }); } p.li = byKey[p.key]; tMin = Math.min(tMin, +p.tIn); tMax = Math.max(tMax, +p.tOut); }));
+  progress('Consultando ' + (ENS.length + DET.length + 1) + ' fontes em ' + all.length + ' células de ' + String(hex).replace('.', ',') + ' km…');
+  const W = await weather(all, tMin, tMax);
+  legs.forEach(l => l.res = analyse(l.s, W));
+  return { hex, cells: all.length, places: { A, B, V }, legs, okE: W.E.filter(e => e.ok).length, okD: W.D.filter(e => e.ok).length, nE: ENS.length, nD: DET.length };
 }
 function summary(legs, pre) {
   const out = pre ? [pre] : [];
   legs.forEach(L => {
     const r = L.res; if (!r) { out.push(L.label + ': sem previsão para esse horário.'); return; }
-    let s = `${L.label}, ${L.from} a ${L.to}, saída ${hmSay(L.s.pts[0].t)}. ${verdict(r)[0]}: ${Math.round(r.risk * 100)} por cento de chance de chuva no trajeto.`;
+    let s = `${L.label}, ${L.from} a ${L.to}, saída ${hmSay(L.s.pts[0].tIn)}. ${verdict(r)[0]}: ${Math.round(r.risk * 100)} por cento de chance de chuva no trajeto.`;
     if (r.worstP >= .15) s += ` Maior risco por volta de ${hmSay(r.worst.t)}${r.worst.road ? ', na ' + r.worst.road.replace(/^BR-?/, 'BR ') : ''}.`;
     s += ` ${r.detOut.filter(x => x.mm >= THR).length} de ${r.detOut.length} modelos indicam chuva.`;
     if (r.gust != null && r.gust >= 45) s += ` Atenção: rajadas até ${Math.round(r.gust)} quilômetros por hora.`;
@@ -252,6 +294,7 @@ function summary(legs, pre) {
   return out.join(' ');
 }
 
-const PD = { photon, reverse, labelOf, atTime, TZ, THR, ENS, DET, DIAS, pad, ymd, hm, hmSay, norm, parse, favDepOn, nextDep, favQuery, favWhen, geocode, resolvePlace, check, verdict, summary };
+const VERSION = '1.4.0', BUILD = '2026-12-05';
+const PD = { VERSION, BUILD, hexSize, photon, reverse, labelOf, atTime, TZ, THR, ENS, DET, DIAS, pad, ymd, hm, hmSay, norm, parse, favDepOn, nextDep, favQuery, favWhen, geocode, resolvePlace, check, verdict, summary };
 if (typeof module !== 'undefined' && module.exports) module.exports = PD; else G.PD = PD;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
