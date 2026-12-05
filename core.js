@@ -158,8 +158,8 @@ const hav = (a, b) => { const R = 6371e3, t = Math.PI / 180, dl = (b[1] - a[1]) 
 /* ---------- malha hexagonal ---------- */
 const COS0 = Math.cos(-25.5 * Math.PI / 180), SQ3 = Math.sqrt(3);
 const HEX_NICE = [2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30];
-/* aresta da célula (km): ~28 células por trecho, mínimo 2,5 km */
-function hexSize(km) { const want = Math.max(2.5, km / 28); return HEX_NICE.find(v => v >= want) || Math.ceil(want); }
+/* aresta da célula (km): ~25-30 células por trecho, mínimo 2,5 km */
+function hexSize(km) { const want = Math.max(2.5, km / 45); return HEX_NICE.find(v => v >= want) || Math.ceil(want); }
 const toXY = (lat, lon) => [lon * 111.32 * COS0, lat * 110.57];
 const toLL = (x, y) => [y / 110.57, x / (111.32 * COS0)];
 function hexOf(x, y, s) {
